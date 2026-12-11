@@ -1,32 +1,75 @@
 services:
+
+  mongodb:
+    image: mongo:8.0
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    ports:
+      - "127.0.0.1:27018:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   acquisition-service:
     build: ../acquisition-service
-    env_file:
-      - ../acquisition-service/.env.docker
+    restart: unless-stopped
     environment:
+      PORT: ${PORT_ACQ}
+      MONGO_URI: ${MONGO_URI}
+      KUNNA_URL: ${KUNNA_URL}
+      KUNNA_ALIAS: ${KUNNA_ALIAS}
+      TOKEN: ${TOKEN}
       NODE_EXTRA_CA_CERTS: /certs/kunna-intermedio.pem
     volumes:
       - ../acquisition-service/certs/kunna-intermedio.pem:/certs/kunna-intermedio.pem:ro
+    depends_on:
+      mongodb:
+        condition: service_healthy
     ports:
-      - "3001:3001"
+      - "${PORT_ACQ}:${PORT_ACQ}"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   prediction-service:
     build: ../prediction_service
-    env_file:
-      - ../prediction_service/.env
+    restart: unless-stopped
     environment:
-      MONGO_URI: mongodb://host.docker.internal:27017/prediction
+      PORT: ${PORT_PRE}
+      MONGO_URI: ${MONGO_URI}
+    depends_on:
+      mongodb:
+        condition: service_healthy
     ports:
-      - "3002:3002"
+      - "${PORT_PRE}:${PORT_PRE}"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3002/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
   orchestrator-service:
     build: ../orchestrator-service
+    restart: unless-stopped
     environment:
-      PORT: "8080"
-      ACQUISITION_URL: http://acquisition-service:3001/samples
-      PREDICTION_URL: http://prediction-service:3002/predictions
+      PORT: ${PORT_ORQ}
+      ACQUISITION_URL: ${ACQUISITION_URL}
+      PREDICTION_URL: ${PREDICTION_URL}
     depends_on:
-      - acquisition-service
-      - prediction-service
+      acquisition-service:
+        condition: service_healthy
+      prediction-service:
+        condition: service_healthy
     ports:
-      - "8080:8080"
+      - "${PORT_ORQ}:${PORT_ORQ}"
+
+volumes:
+  mongo-data:
