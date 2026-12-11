@@ -17,6 +17,8 @@ services:
   acquisition-service:
     build: ../acquisition-service
     restart: unless-stopped
+    extra_hosts:
+      - "api.kunna.io:68.221.240.244"
     environment:
       PORT: ${PORT_ACQ}
       MONGO_URI: ${MONGO_URI}
